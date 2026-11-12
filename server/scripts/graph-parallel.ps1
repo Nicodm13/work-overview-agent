@@ -51,6 +51,9 @@ foreach ($definition in $definitions) { . ([scriptblock]::Create($definition)) }
             }
             catch { $failures.Add([string]$_) }
             finally {
+                foreach ($information in $job.PowerShell.Streams.Information) {
+                    Write-Information -MessageData $information.MessageData -Tags $information.Tags -InformationAction Continue
+                }
                 foreach ($warning in $job.PowerShell.Streams.Warning) { Write-Warning $warning.Message }
             }
         }

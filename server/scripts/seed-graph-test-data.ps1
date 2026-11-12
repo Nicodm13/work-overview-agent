@@ -744,7 +744,7 @@ function Write-TaskProgress {
     Write-Progress -Id $Id -Activity $Activity -Status "$percent%" -PercentComplete $percent
     $reportInterval = [Math]::Max(1, [Math]::Ceiling($Total / 10.0))
     if ($Current -eq 1 -or $Current -eq $Total -or $Current % $reportInterval -eq 0) {
-        Write-Information -InformationAction Continue ("{0}: {1}%" -f $Activity, $percent)
+        Write-Information -InformationAction Continue ("{0}: {1}% | {2}" -f $Activity, $percent, $Status)
     }
     if ($Current -ge $Total) { Write-Progress -Id $Id -Activity $Activity -Completed }
 }
@@ -1441,6 +1441,7 @@ foreach ($mail in $emails) {
 foreach ($state in $emailResults) {
     foreach ($key in $state.Keys) { $script:seedState.emails[$key] = $state[$key] }
 }
+Write-Output "Emails reconciled: $($script:seedState.emails.Count) of $($emails.Count) records across $($emailWork.Count) conversations."
 $eventWork = @($events | Group-Object senderOrOrganizer | ForEach-Object { @{ Records = @($_.Group); Users = $userByName; DataRoot = $dataRoot } })
 $eventResults = @(Invoke-GraphParallel -Items $eventWork -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Get-RecordHash', 'Resolve-DatasetAttachment', 'Test-SeedEventMatch', 'Write-TaskProgress') -Worker {
     param($work)
@@ -1531,6 +1532,7 @@ foreach ($event in $events) {
 foreach ($state in $eventResults) {
     foreach ($key in $state.Keys) { $script:seedState.events[$key] = $state[$key] }
 }
+Write-Output "Calendar events reconciled: $($script:seedState.events.Count) of $($events.Count) records across $($eventWork.Count) organizers."
 
 $script:seedState.teamId = $teamId
 $unconfirmed = @(@($channelWarnings) + @($chatWarnings) | Where-Object { "$_" -match 'Migration completion remains unconfirmed' })
