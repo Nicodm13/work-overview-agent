@@ -35,6 +35,40 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class GraphSourceAdaptersTest {
 
+    @Test
+    void resolvesTheSignedInGraphProfileInsteadOfSearchingForAUserByName() {
+        expectJson("/me", """
+            {"id":"lee-object", "displayName":"Lee Gu", "mail":"lee@example.test",
+             "userPrincipalName":"LeeG@tenant.example"}
+            """);
+
+        var directory = new GraphContactDirectory(graph);
+        var contact = directory.getCurrentUser();
+
+        assertThat(contact.displayName()).isEqualTo("Lee Gu");
+        assertThat(contact.userPrincipalName()).isEqualTo("LeeG@tenant.example");
+        assertThat(contact.emailAddress()).isEqualTo("lee@example.test");
+        server.verify();
+    }
+
+    @Test
+    void usesTheGraphUpnWhenTheSignedInProfileHasNoMailAddress() {
+        expectJson("/me", """
+            {"id":"lee-object", "displayName":"Lee Gu", "userPrincipalName":"LeeG@tenant.example"}
+            """);
+        assertThat(new GraphContactDirectory(graph).getCurrentUser().emailAddress())
+            .isEqualTo("LeeG@tenant.example");
+        server.verify();
+    }
+
+    @Test
+    void rejectsAMissingGraphIdentityInsteadOfGuessingFromSourceParticipants() {
+        expectJson("/me", "{}");
+        assertThatThrownBy(() -> new GraphContactDirectory(graph).getCurrentUser())
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("signed-in user's identity");
+        server.verify();
+    }
+
     private static final URI ROOT = URI.create("https://graph.microsoft.com/v1.0");
     private static final Instant START = Instant.parse("2026-10-01T00:00:00Z");
     private static final Instant END = Instant.parse("2026-10-07T00:00:00Z");

@@ -25,7 +25,7 @@ public class ReviewTools {
 
     @McpTool(
         name = "get_review",
-        description = "Collect evidence for a selected interval across work sources, returning evidence items, source coverage, and limitations. Stores minimized, user-scoped references for get_item_evidence. This tool does not prioritize findings, create tracked follow-ups, retrieve their user-confirmed status, or prepare drafts; use the relevant tools separately. Missing digital updates do not establish that work is incomplete.",
+        description = "Collect evidence for a selected interval across work sources, returning currentUser (the signed-in user's display name, UPN and email), evidence items, source coverage, and limitations. Resolve 'you' against currentUser rather than guessing from participants or prior conversations. Stores minimized, user-scoped references for get_item_evidence. This tool does not prioritize findings, create tracked follow-ups, retrieve their user-confirmed status, or prepare drafts; use the relevant tools separately. Missing digital updates do not establish that work is incomplete.",
         generateOutputSchema = true,
         annotations = @McpTool.McpAnnotations(
             readOnlyHint = false,

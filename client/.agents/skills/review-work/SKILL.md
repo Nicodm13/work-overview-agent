@@ -14,6 +14,12 @@ Call `get_review` once for the selected scope and retain its response for the re
 Repeat only for a changed scope, a recoverable failure, or new information requiring a refresh,
 and explain why. Reformat, summarize, or store the existing response without fetching it again.
 
+Resolve "you" from the returned `currentUser` display name, UPN, and email address before
+classifying requests or commitments. Use this identity for the current review even when it
+differs from a previous session's user. Never substitute the local computer account or guess
+from source participants. If the identity is missing or ambiguous, report the limitation;
+do not conclude that no personal follow-ups exist.
+
 Before selecting findings, establish personal relevance: a request addressed to the user, a
 commitment they made, an outcome they are demonstrably waiting for, or their explicit selection
 of the matter. For waiting items, establish who owes the response or result and why the user is

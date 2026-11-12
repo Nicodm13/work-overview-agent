@@ -263,6 +263,11 @@ UUID-backed `FollowUpItem` and records the explicitly supplied links in `FOLLOW_
 decide whether source records are related. One evidence reference can therefore support multiple follow-up items, and a
 follow-up item can link evidence from several channels.
 
+Review responses include `currentUser` so the client can resolve personal requests against the signed-in
+display name, UPN, and email address. Mock mode resolves the authenticated UPN against `users.csv`;
+Graph mode reads the delegated user's `/me` profile. The local computer account and previously reviewed
+users do not determine this identity.
+
 User-confirmed status records, action drafts, approvals, and action audit entries reference `followUpItemId`, rather
 than a single
 source-evidence ID. The Evidence and Review services remain evidence-based: they do not infer that work

@@ -21,6 +21,13 @@ returned items from summary and metadata first. Then use `get_item_evidence` onl
 items that will be presented, tracked, or actioned. Use `list_follow_up_items` and `get_status` only
 when an existing tracked item may be relevant.
 
+Use the response's `currentUser` as the signed-in identity for this review. Match its display
+name, user principal name, and email address against source authors, participants, and named
+requests when interpreting "you". Do not infer the signed-in user from earlier conversations,
+the local computer account, or a frequently mentioned participant. If `currentUser` is missing
+or cannot be matched reliably, report that identity is unresolved rather than concluding that
+there are no personal follow-ups.
+
 Present the result as a numbered priority list. Use blank lines between the sections of every item:
 
 ```text
