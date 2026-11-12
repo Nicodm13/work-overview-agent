@@ -14,6 +14,14 @@ Call `get_review` once for the selected scope and retain its response for the re
 Repeat only for a changed scope, a recoverable failure, or new information requiring a refresh,
 and explain why. Reformat, summarize, or store the existing response without fetching it again.
 
+Before selecting findings, establish personal relevance: a request addressed to the user, a
+commitment they made, an outcome they are demonstrably waiting for, or their explicit selection
+of the matter. For waiting items, establish who owes the response or result and why the user is
+waiting for it. Attendance, copied emails, conversation visibility, and unresolved topics alone
+do not establish personal relevance. Uncertain ownership applies only to an already relevant
+matter whose next-step owner is unclear. Exclude unrelated actions and possible future questions
+from personal findings, tracking, and drafts; a broader team overview requires the user's scope.
+
 Rank the returned items first and
 retrieve detailed evidence only for items selected for presentation, tracking, or a suggested
 action. Every presented item must receive a concrete suggested next action in the client; the server

@@ -31,6 +31,15 @@ Present the result as a numbered priority list. Use blank lines between the sect
 ```
 
 Separate items into "Your follow-ups", "Waiting on others", and uncertain ownership where applicable.
+Include a personal follow-up only when evidence establishes a request addressed to you, a
+commitment you made, or an outcome you are demonstrably waiting for, or when you explicitly
+select the matter for tracking. For "Waiting on others", identify both the other person's
+responsibility and your evidenced reason for awaiting their response or result. Meeting attendance,
+being copied on an email, access to a conversation, or an unresolved topic alone is insufficient.
+Use uncertain ownership only when the matter's relevance to you is established but the person
+responsible for the next step is unclear. Do not turn other participants' actions or possible
+future questions into your follow-ups. Exclude matters without established personal relevance
+from the attention list, tracking, and drafts unless you ask for a broader team overview.
 Assess evidence across sources and later updates before drafting. Keep distinct requests separate even
 when they concern the same subject. Identify who made each request, whom it addresses, and who agreed
 to act; participation alone does not establish responsibility. Resolve references to the signed-in user
