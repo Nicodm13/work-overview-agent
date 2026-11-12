@@ -10,3 +10,10 @@ tasks.register('installMcpClient', Exec) {
     workingDir projectDir
     commandLine 'powershell.exe', '-ExecutionPolicy', 'Bypass', '-File', 'install.ps1'
 }
+
+tasks.register('uninstallMcpClient', Exec) {
+    group = 'installation'
+    description = 'Signs out and removes the Work Overview Codex client and its managed instructions.'
+    workingDir projectDir
+    commandLine 'powershell.exe', '-ExecutionPolicy', 'Bypass', '-File', 'uninstall.ps1'
+}
