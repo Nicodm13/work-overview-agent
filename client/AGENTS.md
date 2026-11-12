@@ -7,6 +7,15 @@ approved-action boundaries.
 
 ## Review workflow
 
+Before calling `get_review`, settle the source scope and calculate both interval boundaries.
+For "last N days", use one current-time instant as the end and subtract N days for the start,
+unless the user specifies calendar days or explicit dates. Respect the user's time zone for
+calendar boundaries, then pass ISO-8601 instants to the tool.
+Call `get_review` once for that scope and reuse its result throughout the review. Repeat only
+when the user changes the scope, a recoverable failure requires a retry, or new information
+requires a refresh; explain the reason before repeating. Do not repeat merely to reformat,
+summarize, or store a response already received.
+
 For an overview, use `get_review` across all relevant sources and the requested interval. Rank its
 returned items from summary and metadata first. Then use `get_item_evidence` only for shortlisted
 items that will be presented, tracked, or actioned. Use `list_follow_up_items` and `get_status` only
