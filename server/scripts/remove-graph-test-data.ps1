@@ -40,8 +40,10 @@ function Invoke-Graph {
         $requestParameters.ContentType = 'application/json'
         $requestParameters.Body = ConvertTo-Json -InputObject $Body -Depth 20 -Compress
     }
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
     try {
         $response = Invoke-WebRequest @requestParameters
+        break
     }
     catch {
         $statusCode = $null
@@ -61,8 +63,15 @@ function Invoke-Graph {
         $statusText = if ($statusCode) { "HTTP $statusCode" } else { 'HTTP request failed' }
         $detail = if ($responseBody) { $responseBody } else { $_.Exception.Message }
         $retryAfter = if ($webResponse) { [string]$webResponse.Headers['Retry-After'] } else { $null }
+        if ($Method -eq 'GET' -and $statusCode -in @(429, 500, 502, 503, 504) -and $attempt -lt 5) {
+            $delaySeconds = if ($retryAfter -match '^\d+$') { [int]$retryAfter } else { [int][Math]::Min(30, [Math]::Pow(2, $attempt)) }
+            Write-Warning "Graph GET returned HTTP $statusCode; retrying in $delaySeconds seconds (attempt $($attempt + 1) of 5)."
+            Start-Sleep -Seconds $delaySeconds
+            continue
+        }
         if ($retryAfter) { $detail = "$detail Retry-After: $retryAfter" }
         throw "Microsoft Graph $Method request failed ($statusText) at $Uri. Response: $detail"
+    }
     }
     $parsed = $null
     if ($response.Content) { $parsed = $response.Content | ConvertFrom-Json }
@@ -133,36 +142,45 @@ function Test-ReadableTeamsMessage {
 function Get-TeamsMessageTargets {
     param([object[]]$Chats, [hashtable]$ChatSessions)
     $targets = [Collections.Generic.List[object]]::new()
-    foreach ($chat in $Chats) {
+    $chatWork = @($Chats | ForEach-Object { @{ Chat = $_; Session = $ChatSessions[[string]$_.Id] } })
+    $chatResults = @(Invoke-GraphParallel -Items $chatWork -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Test-ReadableTeamsMessage', 'Test-AdminDeletedTeamsMessage') -Worker {
+        param($work)
+        $chat = $work.Chat
         $chatId = [uri]::EscapeDataString([string]$chat.Id)
         $uri = "https://graph.microsoft.com/v1.0/chats/$chatId/messages"
-        $session = $ChatSessions[[string]$chat.Id]
+        $session = $work.Session
         if (-not $session) { throw "No delegated inventory session was recorded for chat $($chat.Id)." }
         foreach ($message in (Get-AllGraphItems -Uri "$uri`?`$top=50&`$orderby=createdDateTime%20desc" -AccessToken $session.AccessToken)) {
             if (-not (Test-ReadableTeamsMessage -Message $message)) { continue }
             $messageId = [uri]::EscapeDataString([string]$message.id)
             $authorId = [string]$message.from.user.id
-            $targets.Add(@{ AuthorId = $authorId; Source = 'chat'; ReadUri = "$uri/$messageId"; DeleteUri = "https://graph.microsoft.com/v1.0/users/$authorId/chats/$chatId/messages/$messageId/softDelete" })
+            Write-Output @{ AuthorId = $authorId; Source = 'chat'; ReadUri = "$uri/$messageId"; DeleteUri = "https://graph.microsoft.com/v1.0/users/$authorId/chats/$chatId/messages/$messageId/softDelete" }
         }
-    }
+    })
+    foreach ($target in $chatResults) { $targets.Add($target) }
+    $channelWork = [Collections.Generic.List[string]]::new()
     foreach ($team in (Get-AllGraphItems -Uri 'https://graph.microsoft.com/v1.0/teams?$select=id&$top=100')) {
         $teamId = [uri]::EscapeDataString([string]$team.id)
         foreach ($channel in (Get-AllGraphItems -Uri "https://graph.microsoft.com/v1.0/teams/$teamId/channels?`$select=id")) {
             $channelId = [uri]::EscapeDataString([string]$channel.id)
-            $uri = "https://graph.microsoft.com/v1.0/teams/$teamId/channels/$channelId/messages"
+            $channelWork.Add("https://graph.microsoft.com/v1.0/teams/$teamId/channels/$channelId/messages")
+        }
+    }
+    $channelResults = @(Invoke-GraphParallel -Items @($channelWork) -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Test-ReadableTeamsMessage', 'Test-AdminDeletedTeamsMessage') -Worker {
+        param($uri)
             foreach ($message in (Get-AllGraphItems -Uri "$uri`?`$top=50")) {
                 $messageId = [uri]::EscapeDataString([string]$message.id)
                 $repliesUri = "$uri/$messageId/replies"
                 foreach ($reply in (Get-AllGraphItems -Uri "$repliesUri`?`$top=50")) {
                     if (-not (Test-ReadableTeamsMessage -Message $reply)) { continue }
                     $replyId = [uri]::EscapeDataString([string]$reply.id)
-                    $targets.Add(@{ AuthorId = [string]$reply.from.user.id; Source = 'channel'; ReadUri = "$repliesUri/$replyId"; DeleteUri = "$repliesUri/$replyId/softDelete" })
+                    Write-Output @{ AuthorId = [string]$reply.from.user.id; Source = 'channel'; ReadUri = "$repliesUri/$replyId"; DeleteUri = "$repliesUri/$replyId/softDelete" }
                 }
                 if (-not (Test-ReadableTeamsMessage -Message $message)) { continue }
-                $targets.Add(@{ AuthorId = [string]$message.from.user.id; Source = 'channel'; ReadUri = "$uri/$messageId"; DeleteUri = "$uri/$messageId/softDelete" })
+                Write-Output @{ AuthorId = [string]$message.from.user.id; Source = 'channel'; ReadUri = "$uri/$messageId"; DeleteUri = "$uri/$messageId/softDelete" }
             }
-        }
-    }
+    })
+    foreach ($target in $channelResults) { $targets.Add($target) }
     return $targets
 }
 
@@ -200,8 +218,23 @@ function Remove-TeamsMessages {
     }
     Write-Output "Teams messages: deleting $($Targets.Count) messages as their authors."
     $groups = @($Targets | Group-Object { [regex]::Replace($_.ReadUri, '/messages/.*$', '/messages') })
-    $work = @($groups | ForEach-Object { @{ Targets = @($_.Group); Users = $usersById; Sessions = $sessions; TenantId = $tenantId; ClientId = $clientId; ClientSecret = $clientSecret } })
-    $completed = @(Invoke-GraphParallel -Items $work -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-GraphItemIfPresent', 'Invoke-GraphCleanupMutation', 'Get-DelegatedGraphSession', 'Test-AdminDeletedTeamsMessage', 'Test-ReadableTeamsMessage') -Worker {
+    $progressStates = [Collections.Generic.List[object]]::new()
+    $work = @($groups | ForEach-Object {
+        $state = [hashtable]::Synchronized(@{ Processed = 0; Verified = 0 })
+        $progressStates.Add($state)
+        @{ Progress = $state; Targets = @($_.Group); Users = $usersById; Sessions = $sessions; TenantId = $tenantId; ClientId = $clientId; ClientSecret = $clientSecret } })
+    $reportProgress = {
+        param($elapsed)
+        $processed = 0
+        $verified = 0
+        foreach ($state in $progressStates) {
+            $processed += $state.Processed
+            $verified += $state.Verified
+        }
+        $percent = [int](100 * $verified / $Targets.Count)
+        Write-Host "Teams cleanup: $processed/$($Targets.Count) processed; $verified/$($Targets.Count) verified ($percent%); elapsed ${elapsed}s."
+    }
+    $completed = @(Invoke-GraphParallel -ProgressCallback $reportProgress -Items $work -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-GraphItemIfPresent', 'Invoke-GraphCleanupMutation', 'Get-DelegatedGraphSession', 'Test-AdminDeletedTeamsMessage', 'Test-ReadableTeamsMessage') -Worker {
         param($group)
         $script:tenantId = $group.TenantId
         $script:clientId = $group.ClientId
@@ -218,6 +251,7 @@ function Remove-TeamsMessages {
             if ($current -and (Test-ReadableTeamsMessage -Message $current)) {
                 Invoke-GraphCleanupMutation -Method POST -Uri $target.DeleteUri -AccessToken $session.AccessToken | Out-Null
             }
+            $group.Progress.Processed++
         }
         foreach ($target in $group.Targets) {
             $session = $localSessions[$target.AuthorId]
@@ -227,6 +261,7 @@ function Remove-TeamsMessages {
             }
             $remaining = Get-GraphItemIfPresent -Uri $target.ReadUri -AccessToken $session.AccessToken
             if ($remaining -and (Test-ReadableTeamsMessage -Message $remaining)) { throw "Teams message $($target.ReadUri) remains readable after delegated deletion." }
+            $group.Progress.Verified++
         }
         return $group.Targets.Count
     })
@@ -364,8 +399,16 @@ $eventTargets = [System.Collections.Generic.List[object]]::new()
 $readOnlyCalendars = [System.Collections.Generic.List[object]]::new()
 $chatTargets = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
 $chatSessions = @{}
-$userIndex = 0
-foreach ($user in $users) {
+$scanWork = @($users | ForEach-Object { @{ User = $_; TenantId = $tenantId; ClientId = $clientId; ClientSecret = $clientSecret } })
+$scans = @(Invoke-GraphParallel -Items $scanWork -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Get-DelegatedGraphSession') -Worker {
+    param($work)
+    $user = $work.User
+    $script:tenantId = $work.TenantId
+    $script:clientId = $work.ClientId
+    $script:clientSecret = $work.ClientSecret
+    $messageTargets = [Collections.Generic.List[object]]::new()
+    $eventTargets = [Collections.Generic.List[object]]::new()
+    $readOnlyCalendars = [Collections.Generic.List[object]]::new()
     $upn = [uri]::EscapeDataString($user.userPrincipalName)
     $messages = Get-AllGraphItems -Uri "https://graph.microsoft.com/v1.0/users/$upn/messages?`$select=id,subject&`$top=100"
     foreach ($message in $messages) { $messageTargets.Add([pscustomobject]@{ User = $user.userPrincipalName; Id = $message.id; Subject = $message.subject }) }
@@ -382,16 +425,22 @@ foreach ($user in $users) {
     $graphUser = (Invoke-Graph -Method GET -Uri "https://graph.microsoft.com/v1.0/users/${upn}?`$select=id,userPrincipalName").Body
     $session = Get-DelegatedGraphSession -User $graphUser
     $chats = Get-AllGraphItems -Uri 'https://graph.microsoft.com/v1.0/me/chats?$select=id,chatType,topic&$top=50' -AccessToken $session.AccessToken
-    foreach ($chat in $chats) {
+
+    [pscustomobject]@{ User = $user; Messages = @($messageTargets); Events = @($eventTargets); ReadOnly = @($readOnlyCalendars); Chats = @($chats); Session = $session }
+})
+foreach ($scan in $scans) {
+    foreach ($item in $scan.Messages) { $messageTargets.Add($item) }
+    foreach ($item in $scan.Events) { $eventTargets.Add($item) }
+    foreach ($item in $scan.ReadOnly) { $readOnlyCalendars.Add($item) }
+    foreach ($chat in $scan.Chats) {
         if (-not $chatTargets.ContainsKey($chat.id)) {
-            $chatTargets.Add($chat.id, [pscustomobject]@{ Id = $chat.id; Type = $chat.chatType; Topic = $chat.topic; SeenThrough = [System.Collections.Generic.List[string]]::new() })
-            $chatSessions[[string]$chat.id] = $session
+            $chatTargets.Add($chat.id, [pscustomobject]@{ Id = $chat.id; Type = $chat.chatType; Topic = $chat.topic; SeenThrough = [Collections.Generic.List[string]]::new() })
+            $chatSessions[[string]$chat.id] = $scan.Session
         }
-        $chatTargets[$chat.id].SeenThrough.Add($user.userPrincipalName)
+        $chatTargets[$chat.id].SeenThrough.Add($scan.User.userPrincipalName)
     }
-    $userIndex++
-    Write-TaskProgress -Activity 'Scanning user mailboxes and calendars' -Current $userIndex -Total $users.Count -Status $user.userPrincipalName
 }
+Write-Output "User inventory: scanned $($scans.Count) accounts."
 if ($Apply) {
     $teamsTargets = Get-TeamsMessageTargets -Chats $chatTargets.Values -ChatSessions $chatSessions
     $chatMessageCount = @($teamsTargets | Where-Object { $_.Source -eq 'chat' }).Count
@@ -407,15 +456,17 @@ Remove-TeamsMessages -Targets $teamsTargets -Users $users
 Write-Output 'Chats: preserving conversation containers for reseeding.'
 Remove-DatasetTeams
 
-$eventIndex = 0
-foreach ($item in $eventTargets) {
-    $user = [uri]::EscapeDataString($item.User)
-    $calendarId = [uri]::EscapeDataString($item.CalendarId)
-    $id = [uri]::EscapeDataString($item.Id)
-    Invoke-GraphCleanupMutation -Method DELETE -Uri "https://graph.microsoft.com/v1.0/users/$user/calendars/$calendarId/events/$id" | Out-Null
-    $eventIndex++
-    Write-TaskProgress -Activity 'Deleting calendar events' -Current $eventIndex -Total $eventTargets.Count -Status "$($item.User) | $($item.Subject)"
+$calendarGroups = @($eventTargets | Group-Object User)
+Invoke-GraphParallel -Items $calendarGroups -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Invoke-GraphCleanupMutation') -Worker {
+    param($group)
+    foreach ($item in $group.Group) {
+        $user = [uri]::EscapeDataString($item.User)
+        $calendarId = [uri]::EscapeDataString($item.CalendarId)
+        $id = [uri]::EscapeDataString($item.Id)
+        Invoke-GraphCleanupMutation -Method DELETE -Uri "https://graph.microsoft.com/v1.0/users/$user/calendars/$calendarId/events/$id" | Out-Null
+    }
 }
+Write-Output "Calendar cleanup: processed $($eventTargets.Count) events."
 # Organizer deletions can generate cancellation messages. Re-inventory after
 # calendar cleanup so those messages are included in mailbox cleanup.
 $messageTargets = @(Get-MailboxMessageTargets -Users $users)
