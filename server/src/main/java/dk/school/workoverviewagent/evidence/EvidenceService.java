@@ -72,7 +72,8 @@ class EvidenceService implements IEvidenceService {
             sourceItem.occurredAt(),
             sourceItem.senderOrOrganizer(),
             sourceItem.title(),
-            excerpt(sourceItem.content()));
+            excerpt(sourceItem.content()),
+            sourceItem.participants());
     }
 
     private String excerpt(String content) {

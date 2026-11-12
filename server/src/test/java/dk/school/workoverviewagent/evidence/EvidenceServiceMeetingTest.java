@@ -22,6 +22,26 @@ import static org.mockito.Mockito.times;
 class EvidenceServiceMeetingTest {
 
     @Test
+    void preservesContractorRequestParticipantsInReviewAndStoredEvidence() {
+        var repository = mock(IEvidenceRepository.class);
+        var participants = List.of("Nicolai Dahl Madsen", "Lidia Holloway");
+        var timestamp = Instant.parse("2026-11-11T16:33:00Z");
+        var source = new SourceItem("office-mail-51-02", SourceType.OUTLOOK, timestamp,
+            "Contractor access list", "Can you check the contract end dates with their sponsors?",
+            "Nicolai Dahl Madsen", participants, Map.of());
+        var request = new ReviewRequest("tenant:user", timestamp.minusSeconds(1),
+            timestamp.plusSeconds(1), List.of(SourceType.OUTLOOK));
+
+        var result = new EvidenceService(repository).captureEvidence(request,
+            new SourceData(List.of(source), List.of(), SourceCoverage.COMPLETE));
+
+        assertThat(result.getFirst().evidenceReferences().getFirst().participants()).isEqualTo(participants);
+        var saved = ArgumentCaptor.forClass(EvidenceReference.class);
+        verify(repository).save(org.mockito.ArgumentMatchers.eq("tenant:user"), saved.capture());
+        assertThat(saved.getValue().participants()).isEqualTo(participants);
+    }
+
+    @Test
     void returnsMinuteTextForReviewButPersistsOnlyAShortExcerpt() {
         var repository = mock(IEvidenceRepository.class);
         var text = "Decision: use the ITS tenant. " + "Action: prepare the deployment review. ".repeat(10);

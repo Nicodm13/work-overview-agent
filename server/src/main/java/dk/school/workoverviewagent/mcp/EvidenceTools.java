@@ -20,7 +20,7 @@ public class EvidenceTools {
 
     @McpTool(
         name = "get_item_evidence",
-        description = "Return the minimized source reference for a selected evidence reference. The result documents digital evidence and does not determine work status.",
+        description = "Return the minimized source reference for a selected evidence reference, including source-provided participants. Participants do not by themselves establish responsibility. The result documents digital evidence and does not determine work status.",
         generateOutputSchema = true,
         annotations = @McpTool.McpAnnotations(
             readOnlyHint = true,

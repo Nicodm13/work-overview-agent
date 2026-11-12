@@ -1,5 +1,7 @@
 package dk.school.workoverviewagent.mcp;
 
+import java.util.List;
+
 import dk.school.workoverviewagent.evidence.repository.IEvidenceRepository;
 import dk.school.workoverviewagent.model.EvidenceReference;
 import dk.school.workoverviewagent.model.FollowUpItem;
@@ -62,7 +64,7 @@ public class StatusToolStepDefinitions {
                 statusUpdateResponse.updatedAt().plusSeconds(1),
                 "Maja Jensen",
                 "New question about the resolved item",
-                "Can you help with this again?");
+                "Can you help with this again?", List.of());
         evidenceRepository.save(createdFollowUpItem.ownerId(), reference);
         followUpTools.attachEvidenceToFollowUp(createdFollowUpItem.id(), reference.id());
     }
