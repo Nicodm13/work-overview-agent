@@ -23,14 +23,15 @@ Run its tests with:
 
 `server/src/main/resources/mock-data/` is the canonical dataset for both the mock source adapters and the Microsoft 365
 sandbox scripts. It uses the 17 sandbox accounts in `users.csv` as participants in a fictional Northstar Advisory
-office-move scenario. The dataset includes 176 project emails, 319 Teams messages, 45 group and one-to-one chats,
-28 calendar events, and 28 meeting-minute DOCX files. It contains completed discussions as well as open questions
+office-move scenario. The dataset includes 118 project emails, 235 Teams chat messages, 45 group and one-to-one chats,
+17 calendar events, and 17 meeting-minute DOCX files. It contains completed discussions as well as open questions
 and follow-ups. Mock mode reads the documents directly; the Graph seeder sends each document as an email attachment
-to its meeting participants. Dataset timestamps cover the last ten completed workdays, while Graph timestamps sent
+to its meeting participants. Teams test data uses one-to-one and group chats only; the current seeder does not create
+a Team or channel posts. Dataset timestamps cover the last ten completed workdays, while Graph timestamps sent
 emails and meeting invitations when the seed script runs.
 
-The dataset Team is now named `Northstar Advisory - Office Move`. Cleanup targets the Team named in `team.json`;
-an older Team from the previous dataset will not be removed automatically after this change.
+`team.json` retains the prior dataset Team name only so Clear Data can remove a Team created by an older seed version.
+Clear Data removes only that exact configured name; unrelated Teams in the sandbox are left untouched.
 ### Microsoft Graph permissions
 
 The running AI and the test-data scripts use different permission types and flows. Configure only the delegated
@@ -64,17 +65,12 @@ Grant these to the sandbox app registration and grant tenant admin consent only 
 
 | Permission | Used for |
 | --- | --- |
-| `User.Read.All` | Resolve the 17 dataset users before creating Team members, chats, and mail/calendar items. |
-| `Team.Create` | Create the Atlas Developer Platform Team. |
-| `TeamMember.ReadWriteNonOwnerRole.All` | Add missing users to the Team after creating it with Nicolai as its initial owner. |
-| `Channel.Create` | Create its channels. |
-| `Channel.ReadBasic.All` | Find the template-created General channel and reuse it when importing messages. |
+| `User.Read.All` | Resolve the 17 dataset users before creating chats, mail, and calendar items. |
 | `Chat.Create` | Create project, working-group, and one-to-one chats. |
 | `Chat.Read.All` | Discover existing chats and messages before importing missing dataset messages. |
-| `ChannelMessage.Read.All` | Discover existing channel messages before importing missing dataset messages. |
 | `ChatMember.ReadWrite.All` | Re-share full imported history with group-chat members after migration by removing and re-adding members with an earlier `visibleHistoryStartDateTime`. |
 | `Chat.ManageDeletion.All` | Restore a dataset chat if Graph reports it is soft-deleted. |
-| `Teamwork.Migrate.All` | Import Teams channel and chat messages with dataset authors and historical timestamps. |
+| `Teamwork.Migrate.All` | Import chat messages with dataset authors and historical timestamps. |
 | `Mail.ReadWrite` | Create resumable email drafts with meeting-note attachments and adopt earlier seeded messages. |
 | `Mail.Send` | Send each completed dataset draft as its listed sender. |
 | `Calendars.ReadWrite` | Create the dataset calendar events. |
@@ -112,7 +108,7 @@ The script can also be run directly from the repository root:
 .\server\scripts\seed-graph-test-data.ps1 -ConfirmSandboxTenant
 ```
 
-Both scripts use at most four concurrent workers by default. To adjust this between 1 and 16, pass `-MaxConcurrency 2` when invoking a script directly, or `-PgraphMaxConcurrency=2` to either Gradle task. The seeder processes separate chats concurrently while keeping each chat's messages ordered. Cleanup processes separate Teams conversations and mailboxes concurrently, and retains the calendar-before-mailbox cleanup order. Graph throttling can limit the benefit of increasing the worker count. Do not run seed and cleanup at the same time.
+When invoked directly, both scripts use at most four concurrent workers by default. The Gradle tasks default to 16 workers. To adjust this between 1 and 16, pass `-MaxConcurrency 2` when invoking a script directly, or `-PgraphMaxConcurrency=2` to either Gradle task. The seeder processes separate chats concurrently while keeping each chat's messages ordered. Cleanup processes separate Teams conversations and mailboxes concurrently, and retains the calendar-before-mailbox cleanup order. Graph throttling can limit the benefit of increasing the worker count. Do not run seed and cleanup at the same time.
 
 The seeder stores no local seed-state file. Each invocation reads Graph to find existing Teams, chats, messages, sent emails, drafts and events, and keeps lookup information in memory only while it runs. Existing matching items are skipped; an existing item is not refreshed merely because the rolling dataset dates or content have changed. Teams messages are matched by author and normalized content, so identical real messages can also match. For ambiguous group chats or multiple drafts, the affected items are skipped and a warning is printed. Run cleanup before reseeding if a fresh rolling timeline is needed.
 

@@ -91,13 +91,23 @@ Installation applies to the current user's Codex home. A different account, mach
 project-specific instructions still apply. Editing the package sources requires rerunning the
 instruction installer; already open sessions do not reload them automatically.
 
-To remove the installed workflow, remove only the block between `BEGIN WORK OVERVIEW CLIENT`
-and `END WORK OVERVIEW CLIENT` from the global files. Leave other personal instructions intact.
-The installed skill directories use the `work-overview-` prefix and contain a
-`.work-overview-client` ownership marker; remove those directories too when uninstalling the skills.
+The `Uninstall MCP Client` IntelliJ run configuration, or `uninstall.ps1`, removes the registered
+MCP server, the managed instruction block, and installer-owned skill files. It preserves other
+personal instructions, unmanaged skill directories, additional files inside skill directories, and
+the installer's `.work-overview.bak` backups. Preview the changes first with:
+
+```powershell
+.\uninstall.ps1 -DryRun
+```
+
+Use `-InstructionsOnly` to remove the instructions and skills while leaving the MCP registration
+and sign-in intact. The run configuration performs the full uninstall.
+If removing the workflow manually, remove only the block between `BEGIN WORK OVERVIEW CLIENT` and
+`END WORK OVERVIEW CLIENT` from the global instruction files.
 
 ## Package structure
 
 - `AGENTS.md` contains the client-wide operating instructions.
 - `.agents/skills/` contains tool-specific Codex skills.
 - `install.ps1` installs the global Work Overview instruction block and configures the client connection.
+- `uninstall.ps1` removes the client registration and only the instruction and skill files owned by this package.

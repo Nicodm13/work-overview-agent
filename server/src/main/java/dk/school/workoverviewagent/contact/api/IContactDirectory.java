@@ -7,4 +7,6 @@ import java.util.List;
 public interface IContactDirectory {
 
     List<Contact> search(String query);
+
+    Contact getCurrentUser();
 }

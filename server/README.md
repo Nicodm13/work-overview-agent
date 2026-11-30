@@ -213,17 +213,14 @@ admin consent for the following application permissions while running the script
 | Application permission | Used by | Purpose |
 | --- | --- | --- |
 | `User.Read.All` | Seed | Resolve the 17 test users and their Graph IDs. |
-| `Team.Create` | Seed | Create the seeded team. |
-| `Team.ReadBasic.All` | Seed and Clear | Find teams while seeding and check for existing channel messages before Teams cleanup. |
-| `Channel.Create` | Seed | Create seeded team channels. |
-| `Channel.ReadBasic.All` | Seed and Clear | Find existing channels and enumerate channels for the Clear Data precheck. |
+| `Team.ReadBasic.All` | Clear | Find the legacy seeded Team before cleanup. |
+| `Channel.ReadBasic.All` | Clear | Enumerate channels in the legacy Team during cleanup. |
 | `ChannelMessage.Read.All` | Clear | Enumerate channel messages before delegated deletion. |
-| `TeamMember.ReadWriteNonOwnerRole.All` | Seed | Add test users to the seeded team. |
 | `Chat.Create` | Seed | Create seeded group and one-to-one chats. |
 | `Chat.Read.All` | Seed and Clear | Inspect existing chats and check for active chat messages. |
 | `ChatMember.ReadWrite.All` | Seed | Set the intended membership of seeded chats. |
 | `Chat.ManageDeletion.All` | Seed | Restore a soft-deleted seeded chat when it needs reuse. |
-| `Teamwork.Migrate.All` | Seed | Import historical chat and channel messages with their seeded authors and timestamps. |
+| `Teamwork.Migrate.All` | Seed | Import historical chat messages with their seeded authors and timestamps. |
 | `Mail.ReadWrite` | Seed and Clear | Find, create, update, and delete seeded mailbox messages. |
 | `Mail.Send` | Seed | Send seeded email messages. |
 | `Calendars.ReadWrite` | Seed and Clear | Create seeded calendar events and remove events during cleanup. |
@@ -233,7 +230,7 @@ admin consent for the following application permissions while running the script
 `ChannelMessage.Read.All` (or resource-specific `ChannelMessage.Read.Group` where the app is granted
 access to the specific team); the current precheck scans channels across the sandbox.
 
-Run `Microsoft Graph - Clear Data` before `Microsoft Graph - Seed Data` for a fresh test run. Clear Data authenticates as each test message author and soft-deletes chat and channel messages while retaining the existing one-to-one chats, group chats, Team, and channels. It verifies that messages are no longer readable before deleting mailbox and calendar items. Add `WORK_OVERVIEW_TEST_USER_PASSWORD` to the Git-ignored `server/.env` if all test accounts share a password. The app registration needs delegated Graph permissions `Chat.ReadWrite`, `ChannelMessage.ReadWrite`, and `User.Read` with admin consent. Password sign-in requires the test accounts to be allowed to use the ROPC flow. The cleanup script checks all authors and credentials before deleting any messages.
+Run `Microsoft Graph - Clear Data` before `Microsoft Graph - Seed Data` for a fresh test run. Clear Data authenticates as each test message author and soft-deletes chat messages while retaining the existing one-to-one and group chat containers. It also removes a legacy dataset Team by the exact name in `team.json`, then verifies that chat messages are no longer readable before deleting mailbox and calendar items. Add `WORK_OVERVIEW_TEST_USER_PASSWORD` to the Git-ignored `server/.env` if all test accounts share a password. The app registration needs delegated Graph permissions `Chat.ReadWrite` and `User.Read` with admin consent. Password sign-in requires the test accounts to be allowed to use the ROPC flow. The cleanup script checks all authors and credentials before deleting any messages.
 
 Remove the temporary application permissions and admin consent when the sandbox seed/clear scripts
 are no longer needed.
@@ -256,10 +253,17 @@ target `jdbc:postgresql://localhost:5432/work_overview_agent` with the user and 
 `work_overview_agent`. Flyway creates the schema on application startup.
 
 `EvidenceService` persists independent, minimized `EvidenceReference` records: source type and id, timestamp, author,
-title and excerpt. It does not store complete channel histories. `FollowUpService` creates a stable
+title, excerpt, and source-provided participants. Participants are preserved in review results, evidence inspection,
+linked follow-ups, and evidence version history; they do not by themselves establish responsibility.
+It does not store complete channel histories. `FollowUpService` creates a stable
 UUID-backed `FollowUpItem` and records the explicitly supplied links in `FOLLOW_UP_EVIDENCE_REFERENCE`. It does not
 decide whether source records are related. One evidence reference can therefore support multiple follow-up items, and a
 follow-up item can link evidence from several channels.
+
+Review responses include `currentUser` so the client can resolve personal requests against the signed-in
+display name, UPN, and email address. Mock mode resolves the authenticated UPN against `users.csv`;
+Graph mode reads the delegated user's `/me` profile. The local computer account and previously reviewed
+users do not determine this identity.
 
 User-confirmed status records, action drafts, approvals, and action audit entries reference `followUpItemId`, rather
 than a single

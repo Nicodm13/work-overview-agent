@@ -291,12 +291,13 @@ function Start-ChannelMigration {
                 throw "Cannot safely retry starting migration for ${ChannelUri}: Graph reports '$($state.migrationMode)'. $errorText"
             }
             if ($attempt -ge 5) { throw $errorText }
-            Write-Output "Graph could not start channel migration; retrying (attempt $($attempt + 1) of 5)."
+            Write-Warning "Graph could not start channel migration; retrying (attempt $($attempt + 1) of 5)."
         }
     }
 }
 
 function Complete-SeedMigration {
+    [CmdletBinding()]
     param([string]$ThreadUri)
     for ($attempt = 1; $attempt -le 5; $attempt++) {
         try {
@@ -323,7 +324,11 @@ function Complete-SeedMigration {
                     }
                     if ($check -lt 8) { Start-Sleep -Seconds 2 }
                 }
-                throw "Cannot confirm migration completion for ${ThreadUri}: Graph reported inconsistent or in-progress states after saying migration was already completed. $errorText"
+                # The completion endpoint explicitly rejected a duplicate completion.
+                # A contradictory read must not cause another import or completion request.
+                # Callers still verify the actual dataset messages independently.
+                Write-Warning "Migration completion remains unconfirmed for ${ThreadUri}: completeMigration says already completed, but migrationMode stayed inProgress across 8 checks. Continuing to verify imported messages; Teams availability is not confirmed. Check this chat/channel in Teams before treating migration as fully complete."
+                return
             }
             if ($errorText -notmatch 'HTTP (429|500|502|503|504)|HTTP request failed' -or $attempt -ge 5) { throw }
             $state = (Invoke-Graph -Method GET -Uri "$ThreadUri`?`$select=id,migrationMode").Body
@@ -624,7 +629,8 @@ function Find-ExistingSeedMessages {
 function Confirm-SeedChatMessages {
     param([string]$MessagesUri, [object[]]$Records, [hashtable]$GraphUsers, [string]$AccessToken = $script:graphToken)
     for ($attempt = 1; $attempt -le 6; $attempt++) {
-        $messages = @(Get-AllGraphItems -Uri "${MessagesUri}?`$top=50&`$orderby=createdDateTime%20desc" -AccessToken $AccessToken)
+        $query = if ($MessagesUri -match '/chats/[^/]+/messages$') { '?$top=50&$orderby=createdDateTime%20desc' } else { '?$top=50' }
+        $messages = @(Get-AllGraphItems -Uri "${MessagesUri}${query}" -AccessToken $AccessToken)
         $missing = @($Records | Where-Object {
             $record = $_
             $authorId = [string]$GraphUsers[$record.senderOrOrganizer].id
@@ -738,7 +744,7 @@ function Write-TaskProgress {
     Write-Progress -Id $Id -Activity $Activity -Status "$percent%" -PercentComplete $percent
     $reportInterval = [Math]::Max(1, [Math]::Ceiling($Total / 10.0))
     if ($Current -eq 1 -or $Current -eq $Total -or $Current % $reportInterval -eq 0) {
-        Write-Output ("{0}: {1}%" -f $Activity, $percent)
+        Write-Information -InformationAction Continue ("{0}: {1}% | {2}" -f $Activity, $percent, $Status)
     }
     if ($Current -ge $Total) { Write-Progress -Id $Id -Activity $Activity -Completed }
 }
@@ -828,6 +834,7 @@ if ($invalidChannelMessages.Count -gt 0) {
     $references = @($invalidChannelMessages | ForEach-Object { "$($_.team)/$($_.channel)" } | Sort-Object -Unique)
     throw "Dataset refers to teams/channels not defined in team.json: $($references -join ', '). No Graph changes were made."
 }
+$channelMessages = @($messages | Where-Object { $_.team -and $_.channel })
 $userByName = @{}
 foreach ($user in $users) { $userByName[$user.displayName] = $user }
 
@@ -848,6 +855,7 @@ foreach ($result in $userResults) {
     Write-TaskProgress -Activity 'Resolving dataset users' -Current $userIndex -Total $users.Count -Status $result.Name
 }
 
+if ($channelMessages.Count -gt 0) {
 $teamOwner = $users | Where-Object { $_.userPrincipalName -eq 'nidm@v0lsc8f0.onmicrosoft.com' } | Select-Object -First 1
 if (-not $teamOwner) { throw 'The dataset must contain nidm@v0lsc8f0.onmicrosoft.com as the project Team owner.' }
 $teamOwnerMember = @{
@@ -980,11 +988,28 @@ foreach ($channel in $team.channels) {
     $channelIndex++
     Write-TaskProgress -Activity 'Preparing Team channels' -Current $channelIndex -Total $team.channels.Count -Status "$channelStatus | $($channel.displayName)"
 }
+}
+else {
+    $teamId = $null
+    $channelIds = @{}
+    Write-Output 'No Team channel posts in this dataset; only one-to-one and group chats will be seeded.'
+}
 
 $conversationIds = @{}
 $ambiguousConversations = @{}
-$conversationIndex = 0
-$existingChatsByUser = @{}
+$conversationWork = @($conversations | Group-Object { ($_.participants -split '\|')[0] } | ForEach-Object {
+    @{ Records = @($_.Group); Users = $graphUsers; Messages = $messages }
+})
+$conversationResults = @(Invoke-GraphParallel -Items $conversationWork -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Write-TaskProgress', 'Ensure-SeedChatActive') -Worker {
+    param($work)
+    $graphUsers = $work.Users
+    $messages = $work.Messages
+    $conversations = $work.Records
+    $script:seedState = @{ conversationIds = @{}; teamsMessages = @{} }
+    $conversationIds = @{}
+    $ambiguousConversations = @{}
+    $existingChatsByUser = @{}
+    $conversationIndex = 0
 foreach ($conversation in $conversations) {
     $members = foreach ($name in ($conversation.participants -split '\|')) {
         $graphUser = $graphUsers[$name]
@@ -1026,11 +1051,18 @@ foreach ($conversation in $conversations) {
     Write-TaskProgress -Activity 'Creating chats' -Current $conversationIndex -Total $conversations.Count -Status $conversation.topic
 }
 
-foreach ($chatId in @($conversationIds.Values | Sort-Object -Unique)) {
-    Ensure-SeedChatActive -ChatId $chatId
+
+    foreach ($chatId in @($conversationIds.Values | Sort-Object -Unique)) { Ensure-SeedChatActive -ChatId $chatId }
+    [pscustomobject]@{ Ids = $conversationIds; Ambiguous = $ambiguousConversations }
+})
+foreach ($result in $conversationResults) {
+    foreach ($key in $result.Ids.Keys) {
+        $conversationIds[$key] = $result.Ids[$key]
+        $script:seedState.conversationIds[$key] = $result.Ids[$key]
+    }
+    foreach ($key in $result.Ambiguous.Keys) { $ambiguousConversations[$key] = $true }
 }
 $historyStart = Resolve-DatasetTimestamp -Value 'WORKDAY-9T00:00:00Z'
-$channelMessages = @($messages | Where-Object { $_.team -and $_.channel })
 $channelMessageTotal = $channelMessages.Count
 $channelMessageIndex = 0
 $channelGroups = $channelMessages | Group-Object channel
@@ -1058,6 +1090,21 @@ foreach ($conversation in $conversations) {
     Ensure-SeedOneOnOneListed -ChatId $chatId -Participants @($conversation.participants -split '\|') -GraphUsers $graphUsers -Listings $chatListings -Sessions $delegatedSessions
     $checkedOneOnOneChats[$chatId] = $true
 }
+$channelWork = @($channelGroups | ForEach-Object {
+    @{ Group = $_; ChannelIds = $channelIds; TeamId = $teamId; Users = $graphUsers; Inventory = $messageInventory; HistoryStart = $historyStart; DataRoot = $dataRoot }
+})
+$channelResults = @(Invoke-GraphParallel -WarningVariable channelWarnings -Items $channelWork -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Get-RecordHash', 'Resolve-DatasetAttachment', 'Normalize-MailBody', 'Find-ExistingSeedMessages', 'Get-MigrationStartTime', 'Start-ChannelMigration', 'Complete-SeedMigration', 'Resolve-SeedMessageTime', 'Import-TeamsMigrationMessage', 'Confirm-SeedChatMessages', 'Write-TaskProgress') -Worker {
+    param($work)
+    $script:dataRoot = $work.DataRoot
+    $script:seedState = @{ teamsMessages = @{} }
+    $channelIds = $work.ChannelIds
+    $teamId = $work.TeamId
+    $graphUsers = $work.Users
+    $messageInventory = $work.Inventory
+    $historyStart = $work.HistoryStart
+    $channelGroups = @($work.Group)
+    $channelMessageIndex = 0
+    $channelMessageTotal = $work.Group.Count
 foreach ($group in $channelGroups) {
     $channelId = $channelIds[$group.Name]
     if (-not $channelId) { throw "Dataset refers to unknown channel '$($group.Name)'." }
@@ -1068,6 +1115,7 @@ foreach ($group in $channelGroups) {
         $channelUri = "https://graph.microsoft.com/v1.0/teams/$teamId/channels/$channelId"
         $channelState = (Invoke-Graph -Method GET -Uri "$channelUri`?`$select=id,migrationMode").Body
         if ($channelState.migrationMode -eq 'inProgress') { Complete-SeedMigration -ThreadUri $channelUri }
+        Confirm-SeedChatMessages -MessagesUri $messagesUri -Records @($group.Group) -GraphUsers $graphUsers
         foreach ($item in $group.Group) { $channelMessageIndex++; Write-TaskProgress -Activity 'Importing channel messages' -Current $channelMessageIndex -Total $channelMessageTotal -Status "Unchanged | $($item.id)" }
         continue
     }
@@ -1097,6 +1145,14 @@ foreach ($group in $channelGroups) {
         Write-TaskProgress -Activity 'Importing channel messages' -Current $channelMessageIndex -Total $channelMessageTotal -Status $group.Name
     }
     Complete-SeedMigration -ThreadUri $channelUri
+    Confirm-SeedChatMessages -MessagesUri $messagesUri -Records @($group.Group) -GraphUsers $graphUsers
+}
+
+
+    return $script:seedState.teamsMessages
+})
+foreach ($state in $channelResults) {
+    foreach ($key in $state.Keys) { $script:seedState.teamsMessages[$key] = $state[$key] }
 }
 
 $chatMessages = @($messages | Where-Object { $_.conversationId })
@@ -1117,14 +1173,14 @@ foreach ($group in $chatGroups) {
         if ($name -notin $chatWork[$chatId].Participants) { $chatWork[$chatId].Participants.Add($name) }
     }
 }
-$chatResults = @(Invoke-GraphParallel -Items @($chatWork.Values) -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Get-MigrationStartTime', 'Start-ChatMigration', 'Complete-SeedMigration', 'Ensure-ChatFullHistory', 'Get-RecordHash', 'Resolve-SeedMessageTime', 'Import-TeamsMigrationMessage', 'Normalize-MailBody', 'Find-ExistingSeedMessages', 'Confirm-SeedChatMessages', 'Resolve-DatasetAttachment') -Worker {
+$chatResults = @(Invoke-GraphParallel -WarningVariable chatWarnings -Items @($chatWork.Values) -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Get-MigrationStartTime', 'Start-ChatMigration', 'Complete-SeedMigration', 'Ensure-ChatFullHistory', 'Get-RecordHash', 'Resolve-SeedMessageTime', 'Import-TeamsMigrationMessage', 'Normalize-MailBody', 'Find-ExistingSeedMessages', 'Confirm-SeedChatMessages', 'Resolve-DatasetAttachment') -Worker {
     param($work)
     $script:graphUsers = $work.Users
     $script:dataRoot = $work.DataRoot
     $script:seedState = @{ teamsMessages = @{} }
     $chatId = $work.ChatId
     $uri = "https://graph.microsoft.com/v1.0/chats/$chatId/messages"
-    $records = @($work.Records)
+    $records = $work.Records.ToArray()
     Find-ExistingSeedMessages -MessagesUri $uri -Records $records -GraphUsers $work.Users -ExistingMessages @($work.Existing)
     $missing = @($records | Where-Object { -not $script:seedState.teamsMessages[$_.id] })
     if ($missing.Count -gt 0) {
@@ -1184,10 +1240,35 @@ $verifiedChats = @(Invoke-GraphParallel -Items @($visibilityVerificationWork) -G
 })
 Write-Output "Chat visibility: verified messages for both participants in $($verifiedChats.Count) one-to-one chats."
 
-$mailIndex = 0
-$sentItemsByUser = @{}
 $emailById = @{}
 foreach ($mail in $emails) { $emailById[$mail.id] = $mail }
+$emailThreads = @{}
+foreach ($mail in $emails) {
+    $root = $mail
+    $visited = @{}
+    while ($root.replyToId) {
+        if ($visited.ContainsKey($root.id)) { throw "Cyclic email reply chain at $($root.id)." }
+        $visited[$root.id] = $true
+        if (-not $emailById.ContainsKey($root.replyToId)) { throw "Missing email parent $($root.replyToId)." }
+        $root = $emailById[$root.replyToId]
+    }
+    if (-not $emailThreads.ContainsKey($root.id)) { $emailThreads[$root.id] = [Collections.Generic.List[object]]::new() }
+    $emailThreads[$root.id].Add($mail)
+}
+$emailWork = @($emailThreads.Values | ForEach-Object {
+    @{ Records = $_.ToArray(); Users = $userByName; AllEmails = $emailById; DataRoot = $dataRoot; NoteTimes = $script:meetingNoteTimestampMap; LastWorkday = $script:lastCompletedWorkday }
+})
+$emailResults = @(Invoke-GraphParallel -Items $emailWork -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Get-RecordHash', 'Resolve-DatasetAttachment', 'Normalize-MailBody', 'Test-SeedMailMatch', 'Get-DatasetEmailAttachments', 'Read-MeetingNoteDocument', 'Get-MeetingNoteIdFromFileName', 'Resolve-DatasetTimestamp', 'Set-MeetingNoteDocumentDate', 'New-MimeReplyDraftContent', 'Wait-SentMessage', 'Write-TaskProgress') -Worker {
+    param($work)
+    $script:dataRoot = $work.DataRoot
+    $script:meetingNoteTimestampMap = $work.NoteTimes
+    $script:lastCompletedWorkday = $work.LastWorkday
+    $script:seedState = @{ emails = @{} }
+    $userByName = $work.Users
+    $emailById = $work.AllEmails
+    $emails = $work.Records
+    $mailIndex = 0
+    $sentItemsByUser = @{}
 foreach ($mail in $emails) {
     if ($mail.replyToId -and -not $script:seedState.emails[$mail.replyToId].internetMessageId) {
         Write-Warning "Skipping email $($mail.id): its parent $($mail.replyToId) is unavailable."
@@ -1361,6 +1442,20 @@ foreach ($mail in $emails) {
     Write-TaskProgress -Activity 'Sending emails' -Current $mailIndex -Total $emails.Count -Status $mail.title
 }
 
+
+    return $script:seedState.emails
+})
+foreach ($state in $emailResults) {
+    foreach ($key in $state.Keys) { $script:seedState.emails[$key] = $state[$key] }
+}
+Write-Output "Emails reconciled: $($script:seedState.emails.Count) of $($emails.Count) records across $($emailWork.Count) conversations."
+$eventWork = @($events | Group-Object senderOrOrganizer | ForEach-Object { @{ Records = @($_.Group); Users = $userByName; DataRoot = $dataRoot } })
+$eventResults = @(Invoke-GraphParallel -Items $eventWork -GraphToken $script:graphToken -MaxConcurrency $MaxConcurrency -Functions @('Invoke-Graph', 'Get-AllGraphItems', 'Get-RecordHash', 'Resolve-DatasetAttachment', 'Test-SeedEventMatch', 'Write-TaskProgress') -Worker {
+    param($work)
+    $script:dataRoot = $work.DataRoot
+    $script:seedState = @{ events = @{} }
+    $userByName = $work.Users
+    $events = $work.Records
 $eventIndex = 0
 $calendarItemsByUser = @{}
 foreach ($event in $events) {
@@ -1438,5 +1533,19 @@ foreach ($event in $events) {
     Write-TaskProgress -Activity 'Creating calendar events' -Current $eventIndex -Total $events.Count -Status $event.title
 }
 
+
+    return $script:seedState.events
+})
+foreach ($state in $eventResults) {
+    foreach ($key in $state.Keys) { $script:seedState.events[$key] = $state[$key] }
+}
+Write-Output "Calendar events reconciled: $($script:seedState.events.Count) of $($events.Count) records across $($eventWork.Count) organizers."
+
 $script:seedState.teamId = $teamId
-Write-Output 'Seed complete.'
+$unconfirmed = @(@($channelWarnings) + @($chatWarnings) | Where-Object { "$_" -match 'Migration completion remains unconfirmed' })
+if ($unconfirmed.Count -gt 0) {
+    Write-Warning "Seed messages were verified, but $($unconfirmed.Count) chat/channel migration states remain unconfirmed. Seeding finished with warnings; full Teams availability is not confirmed."
+}
+else {
+    Write-Output 'Seed complete.'
+}

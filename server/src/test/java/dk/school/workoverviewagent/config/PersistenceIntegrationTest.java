@@ -18,10 +18,14 @@ import dk.school.workoverviewagent.model.EvidenceReference;
 import dk.school.workoverviewagent.model.SourceType;
 import dk.school.workoverviewagent.model.StatusSource;
 import dk.school.workoverviewagent.model.WorkStatus;
+import dk.school.workoverviewagent.review.api.IReviewService;
+import dk.school.workoverviewagent.review.contract.ReviewRequest;
 import dk.school.workoverviewagent.status.api.IStatusService;
 import dk.school.workoverviewagent.status.contract.GetWorkStatusRequest;
 import dk.school.workoverviewagent.status.contract.UpdateWorkStatusRequest;
 import java.time.Instant;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +53,45 @@ class PersistenceIntegrationTest extends CucumberSpringConfiguration {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private IReviewService reviewService;
+
+    @Test
+    void retainsContractorEmailParticipantsThroughReviewInspectionAndFollowUp() {
+        var owner = "contractor-participants-owner";
+        var response = reviewService.reviewWorkContext(
+            new ReviewRequest(owner,
+                Instant.now().minus(Duration.ofDays(30)), Instant.now(), List.of(SourceType.OUTLOOK)));
+        var reference = response.items().stream()
+            .flatMap(item -> item.evidenceReferences().stream())
+            .filter(entry -> entry.sourceId().equals("office-mail-51-02"))
+            .findFirst().orElseThrow();
+
+        assertThat(reference.participants()).containsExactly("Nicolai Dahl Madsen", "Lidia Holloway");
+        assertThat(evidenceService.getEvidence(owner, reference.id()).references()).containsExactly(reference);
+        var followUp = followUpService.createFollowUpItem(new CreateFollowUpItemRequest(
+            owner, "Contractor access", "", List.of()));
+        followUpService.attachEvidence(new AttachEvidenceToFollowUpRequest(owner, followUp.id(), reference.id()));
+        assertThat(followUpService.getFollowUpItem(owner, followUp.id()).evidenceReferences())
+            .containsExactly(reference);
+
+        var changed = new EvidenceReference(reference.id(), reference.sourceType(), reference.sourceId(),
+            reference.timestamp(), reference.author(), reference.title(), reference.excerpt(),
+            List.of("Nicolai Dahl Madsen", "Another recipient"));
+        evidenceRepository.save(owner, changed);
+        evidenceRepository.save(owner, changed);
+        assertThat(evidenceService.getEvidence(owner, reference.id()).references()).containsExactly(changed);
+        assertThat(followUpService.getFollowUpItem(owner, followUp.id()).evidenceReferences())
+            .containsExactly(changed);
+        var versions = jdbc.query("""
+            SELECT PARTICIPANTS FROM EVIDENCE_REFERENCE_VERSION
+            WHERE OWNER_ID = ? AND EVIDENCE_REFERENCE_ID = ? ORDER BY VERSION
+            """, (rs, row) -> Arrays.asList((String[]) rs.getArray("PARTICIPANTS").getArray()),
+            owner, reference.id());
+        assertThat(versions).containsExactly(reference.participants(), changed.participants());
+        assertThat(evidenceService.getEvidence("another-owner", reference.id()).references()).isEmpty();
+    }
 
     @Test
     void listsUnfinishedDraftsWithTheirStatesForTheCorrectOwner() {
@@ -156,7 +199,7 @@ class PersistenceIntegrationTest extends CucumberSpringConfiguration {
         evidenceRepository.save(owner, original);
         var changed = new EvidenceReference(
             original.id(), original.sourceType(), original.sourceId(), original.timestamp(),
-            original.author(), original.title(), "Other owner's excerpt");
+            original.author(), original.title(), "Other owner's excerpt", List.of());
 
         evidenceRepository.save(otherOwner, changed);
 
@@ -240,7 +283,7 @@ class PersistenceIntegrationTest extends CucumberSpringConfiguration {
             original.timestamp(),
             original.author(),
             original.title(),
-            "Updated source excerpt.");
+            "Updated source excerpt.", List.of());
 
         followUpService.createFollowUpItem(new CreateFollowUpItemRequest(
             OWNER_ID,
@@ -278,7 +321,7 @@ class PersistenceIntegrationTest extends CucumberSpringConfiguration {
             Instant.parse("2026-09-10T08:00:00Z"),
             "Maja Jensen",
             null,
-            "Invalid source evidence.");
+            "Invalid source evidence.", List.of());
 
         assertThatThrownBy(() -> followUpService.createFollowUpItem(new CreateFollowUpItemRequest(
             OWNER_ID,
@@ -395,6 +438,6 @@ class PersistenceIntegrationTest extends CucumberSpringConfiguration {
             Instant.parse("2026-09-10T08:00:00Z"),
             "Maja Jensen",
             "Test environment clarification",
-            "Can you confirm whether the test environment is ready?");
+            "Can you confirm whether the test environment is ready?", List.of());
     }
 }

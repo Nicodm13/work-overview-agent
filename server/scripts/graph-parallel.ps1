@@ -1,10 +1,12 @@
 function Invoke-GraphParallel {
+    [CmdletBinding()]
     param(
         [object[]]$Items,
         [scriptblock]$Worker,
         [string[]]$Functions,
         [string]$GraphToken,
-        [ValidateRange(1, 16)][int]$MaxConcurrency = 4
+        [ValidateRange(1, 16)][int]$MaxConcurrency = 4,
+        [scriptblock]$ProgressCallback
     )
     if (-not $Items -or $Items.Count -eq 0) { return }
     $definitions = foreach ($name in $Functions) {
@@ -29,14 +31,31 @@ foreach ($definition in $definitions) { . ([scriptblock]::Create($definition)) }
             $jobs.Add(@{ PowerShell = $powershell; Handle = $powershell.BeginInvoke() })
         }
         $failures = [System.Collections.Generic.List[string]]::new()
+        if ($ProgressCallback) {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $nextReport = 0
+            do {
+                $pending = @($jobs | Where-Object { -not $_.Handle.IsCompleted }).Count
+                if ($timer.Elapsed.TotalSeconds -ge $nextReport -or $pending -eq 0) {
+                    & $ProgressCallback ([int]$timer.Elapsed.TotalSeconds)
+                    $nextReport = $timer.Elapsed.TotalSeconds + 10
+                }
+                if ($pending -gt 0) { Start-Sleep -Milliseconds 200 }
+            } while ($pending -gt 0)
+        }
         foreach ($job in $jobs) {
             try {
                 $output = $job.PowerShell.EndInvoke($job.Handle)
-                foreach ($warning in $job.PowerShell.Streams.Warning) { Write-Warning $warning.Message }
                 if ($job.PowerShell.HadErrors) { throw ($job.PowerShell.Streams.Error | Out-String) }
                 foreach ($result in $output) { Write-Output $result }
             }
             catch { $failures.Add([string]$_) }
+            finally {
+                foreach ($information in $job.PowerShell.Streams.Information) {
+                    Write-Information -MessageData $information.MessageData -Tags $information.Tags -InformationAction Continue
+                }
+                foreach ($warning in $job.PowerShell.Streams.Warning) { Write-Warning $warning.Message }
+            }
         }
         if ($failures.Count -gt 0) { throw "Parallel Graph work failed: $($failures -join ' | ')" }
     }

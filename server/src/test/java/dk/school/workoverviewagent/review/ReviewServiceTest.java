@@ -1,6 +1,8 @@
 package dk.school.workoverviewagent.review;
 
 import dk.school.workoverviewagent.evidence.api.IEvidenceService;
+import dk.school.workoverviewagent.contact.Contact;
+import dk.school.workoverviewagent.contact.api.IContactDirectory;
 import dk.school.workoverviewagent.model.EvidenceItem;
 import dk.school.workoverviewagent.model.SourceType;
 import dk.school.workoverviewagent.review.contract.ReviewRequest;
@@ -28,11 +30,12 @@ class ReviewServiceTest {
             SourceCoverage.FAILED));
         when(evidenceService.captureEvidence(any(), any())).thenReturn(List.of());
 
-        var response = new ReviewService(sourceAdapterLayer, evidenceService).reviewWorkContext(request());
+        var response = new ReviewService(sourceAdapterLayer, evidenceService, contacts()).reviewWorkContext(request());
 
         assertThat(response.items()).isEmpty();
         assertThat(response.coverage()).isEqualTo(SourceCoverage.FAILED);
         assertThat(response.limitations()).contains(limitation);
+        assertThat(response.currentUser().displayName()).isEqualTo("Lee Gu");
     }
 
     @Test
@@ -46,11 +49,19 @@ class ReviewServiceTest {
             "evidence-1", "Mail subject", "Captured from Outlook",
             List.of())));
 
-        var response = new ReviewService(sourceAdapterLayer, evidenceService).reviewWorkContext(request());
+        var response = new ReviewService(sourceAdapterLayer, evidenceService, contacts()).reviewWorkContext(request());
 
         assertThat(response.items()).extracting("title").containsExactly("Mail subject");
         assertThat(response.coverage()).isEqualTo(SourceCoverage.PARTIAL);
         assertThat(response.limitations()).hasSize(1);
+        assertThat(response.currentUser().userPrincipalName()).isEqualTo("LeeG@example.test");
+    }
+
+    private IContactDirectory contacts() {
+        var directory = mock(IContactDirectory.class);
+        when(directory.getCurrentUser()).thenReturn(new Contact("lee-id", "Lee Gu",
+            "lee@example.test", "LeeG@example.test", null));
+        return directory;
     }
 
     private ReviewRequest request() {

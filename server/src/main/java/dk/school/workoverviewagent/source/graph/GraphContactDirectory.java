@@ -26,6 +26,17 @@ class GraphContactDirectory implements IContactDirectory {
     }
 
     @Override
+    public Contact getCurrentUser() {
+        var profile = graph.openForCurrentUser().getJson(
+            graph.uri("/me", Map.of("$select", "id,displayName,mail,userPrincipalName")));
+        var contact = toContact(profile);
+        if (contact.id() == null || contact.displayName() == null || contact.userPrincipalName() == null) {
+            throw new IllegalStateException("Microsoft Graph did not return the signed-in user's identity");
+        }
+        return contact;
+    }
+
+    @Override
     public List<Contact> search(String query) {
         var filter = graphFilter(query);
         var parameters = new LinkedHashMap<String, String>();

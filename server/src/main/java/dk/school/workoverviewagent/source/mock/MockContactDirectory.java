@@ -2,6 +2,7 @@ package dk.school.workoverviewagent.source.mock;
 
 import dk.school.workoverviewagent.contact.Contact;
 import dk.school.workoverviewagent.contact.api.IContactDirectory;
+import dk.school.workoverviewagent.user.IUserProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -17,9 +18,21 @@ class MockContactDirectory implements IContactDirectory {
     private static final int MAX_RESULTS = 10;
 
     private final MockSourceDataLoader dataLoader;
+    private final IUserProvider userProvider;
 
-    MockContactDirectory(MockSourceDataLoader dataLoader) {
+    MockContactDirectory(MockSourceDataLoader dataLoader, IUserProvider userProvider) {
         this.dataLoader = dataLoader;
+        this.userProvider = userProvider;
+    }
+
+    @Override
+    public Contact getCurrentUser() {
+        var principalName = userProvider.getUserPrincipalName();
+        return dataLoader.loadContacts().stream()
+            .filter(contact -> contact.userPrincipalName().equalsIgnoreCase(principalName))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException(
+                "Mock data has no test user for the authenticated principal: " + principalName));
     }
 
     @Override

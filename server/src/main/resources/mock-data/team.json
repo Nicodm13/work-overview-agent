@@ -1,24 +1,6 @@
 {
   "companyName": "Northstar Advisory",
   "displayName": "Northstar Advisory - Office Move",
-  "description": "Coordination for the Northstar Advisory office move.",
-  "visibility": "private",
-  "channels": [
-    {
-      "displayName": "General",
-      "description": "Discussion and updates for the office move."
-    },
-    {
-      "displayName": "Move Planning",
-      "description": "Discussion and updates for the office move."
-    },
-    {
-      "displayName": "Workplace and Facilities",
-      "description": "Discussion and updates for the office move."
-    },
-    {
-      "displayName": "People and Communications",
-      "description": "Discussion and updates for the office move."
-    }
-  ]
+  "description": "Legacy dataset Team name retained only so cleanup can remove Teams created by earlier seed versions. The current dataset seeds chats only.",
+  "visibility": "private"
 }

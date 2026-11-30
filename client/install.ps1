@@ -29,9 +29,6 @@ function Install-WorkOverviewInstructions {
     $beginMarker = '<!-- BEGIN WORK OVERVIEW CLIENT -->'
     $endMarker = '<!-- END WORK OVERVIEW CLIENT -->'
     $workflow = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'AGENTS.md') -Raw -Encoding UTF8
-    $workflow = $workflow.Replace(
-        'Read the relevant skill in `.agents/skills/` for each tool call.',
-        'Read the relevant installed Work Overview skill from the available-skills catalog for each tool call. Do not look for workspace-relative skill files.')
     $skillFiles = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '.agents/skills') -Recurse -File -Filter SKILL.md |
         Sort-Object FullName)
     if ($skillFiles.Count -eq 0) {
@@ -118,6 +115,9 @@ $endMarker
             [IO.File]::WriteAllText($update.Path, $update.Updated, [Text.UTF8Encoding]::new($false))
         }
         Write-Output "Installed Work Overview workflow in $($update.Path) and $($skillFiles.Count) discoverable skills in $skillsDirectory."
+    }
+    if (-not $DryRun) {
+        Write-Output 'Restart Codex sessions to load the updated instructions and skill catalog.'
     }
 }
 
