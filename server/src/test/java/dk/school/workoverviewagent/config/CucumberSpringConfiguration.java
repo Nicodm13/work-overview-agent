@@ -41,7 +41,7 @@ public class CucumberSpringConfiguration {
         @Bean
         Instant mockEvidenceTimestamp(MockSourceDataLoader loader) {
             return loader.loadItems("teams.csv", SourceType.TEAMS).stream()
-                .filter(item -> item.id().equals("office-chat-15-03"))
+                .filter(item -> item.id().equals("office-chat-32-01"))
                 .findFirst().orElseThrow().occurredAt();
         }
 
