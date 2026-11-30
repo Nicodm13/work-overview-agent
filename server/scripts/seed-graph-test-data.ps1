@@ -834,6 +834,7 @@ if ($invalidChannelMessages.Count -gt 0) {
     $references = @($invalidChannelMessages | ForEach-Object { "$($_.team)/$($_.channel)" } | Sort-Object -Unique)
     throw "Dataset refers to teams/channels not defined in team.json: $($references -join ', '). No Graph changes were made."
 }
+$channelMessages = @($messages | Where-Object { $_.team -and $_.channel })
 $userByName = @{}
 foreach ($user in $users) { $userByName[$user.displayName] = $user }
 
@@ -854,6 +855,7 @@ foreach ($result in $userResults) {
     Write-TaskProgress -Activity 'Resolving dataset users' -Current $userIndex -Total $users.Count -Status $result.Name
 }
 
+if ($channelMessages.Count -gt 0) {
 $teamOwner = $users | Where-Object { $_.userPrincipalName -eq 'nidm@v0lsc8f0.onmicrosoft.com' } | Select-Object -First 1
 if (-not $teamOwner) { throw 'The dataset must contain nidm@v0lsc8f0.onmicrosoft.com as the project Team owner.' }
 $teamOwnerMember = @{
@@ -986,6 +988,12 @@ foreach ($channel in $team.channels) {
     $channelIndex++
     Write-TaskProgress -Activity 'Preparing Team channels' -Current $channelIndex -Total $team.channels.Count -Status "$channelStatus | $($channel.displayName)"
 }
+}
+else {
+    $teamId = $null
+    $channelIds = @{}
+    Write-Output 'No Team channel posts in this dataset; only one-to-one and group chats will be seeded.'
+}
 
 $conversationIds = @{}
 $ambiguousConversations = @{}
@@ -1055,7 +1063,6 @@ foreach ($result in $conversationResults) {
     foreach ($key in $result.Ambiguous.Keys) { $ambiguousConversations[$key] = $true }
 }
 $historyStart = Resolve-DatasetTimestamp -Value 'WORKDAY-9T00:00:00Z'
-$channelMessages = @($messages | Where-Object { $_.team -and $_.channel })
 $channelMessageTotal = $channelMessages.Count
 $channelMessageIndex = 0
 $channelGroups = $channelMessages | Group-Object channel
