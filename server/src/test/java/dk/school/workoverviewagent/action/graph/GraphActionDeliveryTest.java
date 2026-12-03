@@ -103,6 +103,7 @@ class GraphActionDeliveryTest {
             .andExpect(content().json("""
                 {
                   "subject":"Release gate review",
+                  "body":{"contentType":"HTML","content":"Hello &amp; welcome<br>Review below<ul><li>Confirm &lt;evidence&gt;</li><li>Next steps</li></ul>"},
                   "start":{"dateTime":"2026-11-02T10:00","timeZone":"UTC"},
                   "end":{"dateTime":"2026-11-02T10:30","timeZone":"UTC"},
                   "attendees":[{"emailAddress":{"address":"taylor@example.test"},"type":"required"}],
@@ -111,7 +112,12 @@ class GraphActionDeliveryTest {
                 """))
             .andRespond(withSuccess("{\"id\":\"event-1\"}", MediaType.APPLICATION_JSON));
 
-        var result = delivery.deliver(draft(ActionType.MEETING_INVITATION));
+        var draft = new ActionDraft(
+            "draft-1", "tenant-id:sender-id", ActionType.MEETING_INVITATION, "follow-up-1",
+            List.of("taylor@example.test"), null, "Hello & welcome\nReview below", "Release gate review",
+            Instant.parse("2026-11-02T10:00:00Z"), Instant.parse("2026-11-02T10:30:00Z"),
+            List.of("Confirm <evidence>", "Next steps"), "Test context");
+        var result = delivery.deliver(draft);
 
         assertThat(result.status()).isEqualTo(ActionDeliveryStatus.ACCEPTED_BY_GRAPH);
         assertThat(result.externalReference()).isEqualTo("event-1");
