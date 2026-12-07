@@ -144,9 +144,8 @@ class GraphActionDelivery implements IActionDelivery {
         var attendees = draft.recipients().stream()
             .map(this::meetingAttendee)
             .toList();
-        var body = draft.body() == null || draft.body().isBlank()
-            ? agendaHtml(draft.agenda())
-            : html(draft.body());
+        var body = (draft.body() == null || draft.body().isBlank() ? "" : html(draft.body()))
+            + agendaHtml(draft.agenda());
         var event = new LinkedHashMap<String, Object>();
         event.put("subject", draft.meetingTitle());
         event.put("body", Map.of("contentType", "HTML", "content", body));

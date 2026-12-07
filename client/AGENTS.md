@@ -7,17 +7,15 @@ approved-action boundaries.
 
 ## Skill selection
 
-Before starting a Work Overview task, select and invoke the installed Work Overview skill whose
-catalog description matches the user's request. For a request to review recent work or ask what the
-user may have forgotten, invoke the catalog skill named `review-work` before calling MCP tools. The
-skill's installed folder may be prefixed (for example, `work-overview-review-work`); that folder
-name is not a path to construct or read. Invoke the skill through Codex's native skill selection,
-not by running `Get-Content`, `cat`, or another shell command on `SKILL.md`. Invoke other matching
-Work Overview skills when their specific workflows apply, such as inspecting evidence, creating a
-follow-up, drafting an action, or approving and executing a draft. Use Codex's native skill
-selection mechanism and the available-skills catalog; do not search for or read skill files through
-shell commands. If the matching skill is absent from the catalog, report that and do not silently
-bypass its workflow.
+Before starting a Work Overview task, select the installed Work Overview skill whose catalog
+description matches the user's request. For a request to review recent work or ask what the user
+may have forgotten, use the catalog skill named `review-work` before calling MCP tools. Read its
+`SKILL.md` from the exact location provided in the available-skills catalog and follow its
+instructions. The installed folder may have a prefix, so use the catalog location rather than
+constructing a path from the skill name. Apply other matching Work Overview skills when their
+specific workflows apply, such as inspecting evidence, creating a follow-up, drafting an action, or
+approving and executing a draft. If the matching skill is absent from the catalog or cannot be read,
+report that and do not silently bypass its workflow.
 
 ## Review workflow
 
