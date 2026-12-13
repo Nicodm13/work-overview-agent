@@ -1,6 +1,6 @@
 package dk.school.workoverviewagent.mcp;
 
-import dk.school.workoverviewagent.calendar.MeetingAvailabilityService;
+import dk.school.workoverviewagent.calendar.api.IMeetingAvailabilityService;
 import dk.school.workoverviewagent.calendar.contract.MeetingAvailabilityResponse;
 import dk.school.workoverviewagent.user.IUserProvider;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -13,11 +13,11 @@ import java.util.List;
 @Component
 public class MeetingAvailabilityTools {
 
-    private final MeetingAvailabilityService meetingAvailabilityService;
+    private final IMeetingAvailabilityService meetingAvailabilityService;
     private final IUserProvider userProvider;
 
     public MeetingAvailabilityTools(
-        MeetingAvailabilityService meetingAvailabilityService,
+        IMeetingAvailabilityService meetingAvailabilityService,
         IUserProvider userProvider) {
         this.meetingAvailabilityService = meetingAvailabilityService;
         this.userProvider = userProvider;

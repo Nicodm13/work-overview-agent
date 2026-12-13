@@ -1,7 +1,7 @@
 package dk.school.workoverviewagent.mcp;
 
 import dk.school.workoverviewagent.contact.Contact;
-import dk.school.workoverviewagent.contact.ContactLookupService;
+import dk.school.workoverviewagent.contact.api.IContactLookupService;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -11,9 +11,9 @@ import java.util.List;
 @Component
 public class ContactTools {
 
-    private final ContactLookupService contactLookupService;
+    private final IContactLookupService contactLookupService;
 
-    public ContactTools(ContactLookupService contactLookupService) {
+    public ContactTools(IContactLookupService contactLookupService) {
         this.contactLookupService = contactLookupService;
     }
 
