@@ -1,6 +1,7 @@
 package dk.school.workoverviewagent.calendar;
 
 import dk.school.workoverviewagent.calendar.api.IMeetingAvailabilityProvider;
+import dk.school.workoverviewagent.calendar.api.IMeetingAvailabilityService;
 import dk.school.workoverviewagent.calendar.contract.MeetingAvailabilityResponse;
 import dk.school.workoverviewagent.calendar.contract.MeetingParticipant;
 import dk.school.workoverviewagent.calendar.contract.MeetingTimeSlot;
@@ -19,7 +20,7 @@ import java.util.List;
 import java.util.Locale;
 
 @Service
-public class MeetingAvailabilityService {
+public class MeetingAvailabilityService implements IMeetingAvailabilityService {
 
     private static final int INTERVAL_MINUTES = 15;
     private static final int MAX_ATTENDEES = 19;
@@ -40,6 +41,7 @@ public class MeetingAvailabilityService {
         this.userProvider = userProvider;
     }
 
+    @Override
     public MeetingAvailabilityResponse findMeetingTimes(
         String ownerId,
         List<String> attendeeQueries,
